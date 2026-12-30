@@ -1,10 +1,25 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+import hashlib
+import json
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
 import yaml
+
+DEFAULT_PROJECT_MARKERS = [
+    ".git",
+    ".svn",
+    "pyproject.toml",
+    "package.json",
+    "Cargo.toml",
+    "go.mod",
+    "pom.xml",
+    "CMakeLists.txt",
+    ".obsidian",
+    ".tidyignore",
+]
 
 
 @dataclass
@@ -14,8 +29,10 @@ class RuleSpec:
     priority: int = 100
     source_types: list[str] = field(default_factory=list)
     extensions: list[str] = field(default_factory=list)
+    path_regex: str = ""
     name_regex: str = ""
     content_regex: str = ""
+    exclude_regex: str = ""
     min_size_bytes: int | None = None
     max_size_bytes: int | None = None
 
@@ -32,11 +49,18 @@ class LLMConfig:
 
 @dataclass
 class AppConfig:
-    confidence_threshold: float = 0.80
+    confidence_threshold: float = 0.78
+    score_auto_threshold: float = 0.60
+    score_margin_threshold: float = 0.15
     near_dup_threshold: float = 0.85
+    sibling_vote_min_count: int = 2
+    sibling_vote_min_ratio: float = 0.65
+    llm_batch_size: int = 15
+    max_llm_calls: int = 50
     default_category: str = "待人工确认"
     default_subdir: str = "99_待人工确认"
     quarantine_dir: str = "_quarantine"
+    project_markers: list[str] = field(default_factory=lambda: list(DEFAULT_PROJECT_MARKERS))
     rules: list[RuleSpec] = field(default_factory=list)
     llm: LLMConfig = field(default_factory=LLMConfig)
 
@@ -45,6 +69,11 @@ class AppConfig:
         mapping = {r.name: r.target_subdir for r in self.rules}
         mapping[self.default_category] = self.default_subdir
         return mapping
+
+    @property
+    def rules_hash(self) -> str:
+        payload = json.dumps([asdict(r) for r in self.rules], ensure_ascii=False, sort_keys=True)
+        return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
 
 
 def load_config(
@@ -60,6 +89,9 @@ def load_config(
             raw_rules = yaml.safe_load(f) or {}
 
     settings = raw_rules.get("settings", {}) or {}
+    markers = raw_rules.get("project_markers")
+    project_markers = [str(m) for m in markers] if markers else list(DEFAULT_PROJECT_MARKERS)
+
     rule_specs: list[RuleSpec] = []
     for item in raw_rules.get("rules", []) or []:
         rule_specs.append(
@@ -69,8 +101,10 @@ def load_config(
                 priority=int(item.get("priority", 100)),
                 source_types=[str(x) for x in item.get("source_types", []) or []],
                 extensions=[str(x).lower() for x in item.get("extensions", []) or []],
+                path_regex=str(item.get("path_regex", "") or ""),
                 name_regex=str(item.get("name_regex", "") or ""),
                 content_regex=str(item.get("content_regex", "") or ""),
+                exclude_regex=str(item.get("exclude_regex", "") or ""),
                 min_size_bytes=item.get("min_size_bytes"),
                 max_size_bytes=item.get("max_size_bytes"),
             )
@@ -92,11 +126,18 @@ def load_config(
         )
 
     return AppConfig(
-        confidence_threshold=float(settings.get("confidence_threshold", 0.80)),
+        confidence_threshold=float(settings.get("confidence_threshold", 0.78)),
+        score_auto_threshold=float(settings.get("score_auto_threshold", 0.60)),
+        score_margin_threshold=float(settings.get("score_margin_threshold", 0.15)),
         near_dup_threshold=float(settings.get("near_dup_threshold", 0.85)),
+        sibling_vote_min_count=int(settings.get("sibling_vote_min_count", 2)),
+        sibling_vote_min_ratio=float(settings.get("sibling_vote_min_ratio", 0.65)),
+        llm_batch_size=int(settings.get("llm_batch_size", 15)),
+        max_llm_calls=int(settings.get("max_llm_calls", 50)),
         default_category=str(settings.get("default_category", "待人工确认")),
         default_subdir=str(settings.get("default_subdir", "99_待人工确认")),
         quarantine_dir=str(settings.get("quarantine_dir", "_quarantine")),
+        project_markers=project_markers,
         rules=rule_specs,
         llm=llm_cfg,
     )

@@ -14,12 +14,17 @@ SOURCE_PRIORITY = {
     "qq": 4,
 }
 
+NOISE_NAME_RE = re.compile(r"(\(\d+\)|副本|copy|转发_|新建)", re.IGNORECASE)
+NUMERIC_TOKEN_RE = re.compile(r"(?:¥|\$)?\d+(?:[.,/-]\d+)+|\b\d{4,}\b")
 
-def _canonical_sort_key(rec: FileRecord) -> tuple[int, int, float, str]:
-    # Prefer local > cloud > chat > wechat > qq, then shorter filename, then newer mtime
+
+def _canonical_sort_key(rec: FileRecord) -> tuple[int, int, int, float, str]:
+    fname = Path(rec.path).name
+    has_noise = 1 if NOISE_NAME_RE.search(fname) else 0
     return (
         SOURCE_PRIORITY.get(rec.source_type, 9),
-        len(Path(rec.path).name),
+        has_noise,
+        len(fname),
         -rec.mtime,
         rec.path,
     )
@@ -40,10 +45,20 @@ def _jaccard(a: set[str], b: set[str]) -> float:
     return inter / union if union else 0.0
 
 
+def _is_template_numeric_mismatch(text_a: str, text_b: str) -> bool:
+    """Protect templated documents (invoices, bills, payslips) with different IDs/dates/amounts."""
+    nums_a = set(NUMERIC_TOKEN_RE.findall(text_a))
+    nums_b = set(NUMERIC_TOKEN_RE.findall(text_b))
+    if len(nums_a) >= 2 and len(nums_b) >= 2:
+        if _jaccard(nums_a, nums_b) < 0.50:
+            return True
+    return False
+
+
 def run_dedup(records: list[FileRecord], near_dup_threshold: float = 0.85) -> DedupResult:
     """Two-stage deduplication:
     L1: Exact (size, sha256) deduplication.
-    L2: Lightweight text-shingle Jaccard near-duplicate detection.
+    L2: Text-shingle Jaccard near-duplicate detection with template numeric-signature exemption.
     """
     result = DedupResult()
 
@@ -63,7 +78,7 @@ def run_dedup(records: list[FileRecord], near_dup_threshold: float = 0.85) -> De
     # L2: Near-duplicate detection on text-bearing survivors
     text_candidates: list[tuple[FileRecord, set[str]]] = []
     for rec in survivors:
-        if len(rec.snippet.strip()) >= 60:
+        if len(rec.snippet.strip()) >= 60 and not rec.snippet.startswith("[图片元数据]"):
             text_candidates.append((rec, _shingles(rec.snippet)))
 
     flagged_near: set[str] = set()
@@ -77,7 +92,8 @@ def run_dedup(records: list[FileRecord], near_dup_threshold: float = 0.85) -> De
                 continue
             sim = _jaccard(sh_a, sh_b)
             if sim >= near_dup_threshold:
-                # Keep the higher-priority / larger / newer file
+                if _is_template_numeric_mismatch(rec_a.snippet, rec_b.snippet):
+                    continue
                 pair = sorted([rec_a, rec_b], key=_canonical_sort_key)
                 keep, dup = pair[0], pair[1]
                 flagged_near.add(dup.path)

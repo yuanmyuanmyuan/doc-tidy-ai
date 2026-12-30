@@ -1,44 +1,79 @@
-# 文档智能分类与去重规则配置（按顺序优先匹配）
+# 正交领域分类体系 + 多信号加权打分配置
+# 物理目录严格按“用途/领域”划分，不让“图片/文档”格式与业务主题冲突
 settings:
-  confidence_threshold: 0.80      # 低于此置信度的建议进入人工审核队列（review）
-  near_dup_threshold: 0.85        # 文本近似去重 Jaccard 阈值（0~1）
+  confidence_threshold: 0.78      # 低于此置信度进入人工审核（review）
+  score_auto_threshold: 0.55      # 规则多信号加权得分自动归档下限
+  score_margin_threshold: 0.15    # Top-1 领先 Top-2 的最小分差（防歧义）
+  near_dup_threshold: 0.85        # 文本近似去重 Jaccard 阈值
+  sibling_vote_min_count: 2       # 同目录多数投票最少高置信度邻居数
+  sibling_vote_min_ratio: 0.65    # 同目录多数投票主类占比下限
+  llm_batch_size: 15              # 批量 LLM 分类每批文件数
+  max_llm_calls: 50               # 单次 Run 最大 LLM 批调用次数预算
   default_category: "待人工确认"
   default_subdir: "99_待人工确认"
   quarantine_dir: "_quarantine"   # 重复文件隔离区（绝不直接永久删除）
 
+# 命中任意标识的目录视为完整工程/笔记库，整棵子树自动受保护跳过，绝不拆散
+project_markers:
+  - ".git"
+  - ".svn"
+  - "pyproject.toml"
+  - "package.json"
+  - "Cargo.toml"
+  - "go.mod"
+  - "pom.xml"
+  - "CMakeLists.txt"
+  - ".obsidian"
+  - ".tidyignore"
+
 rules:
   - name: "财务与票据"
     target_subdir: "01_财务与票据"
-    name_regex: "(发票|报销|收据|账单|invoice|receipt)"
-    content_regex: "(税额|价税合计|报销单|发票号码|增值税)"
     priority: 10
+    path_regex: "(财务|发票|报销|账单|税务|invoice|finance)"
+    name_regex: "(发票|报销|收据|账单|水电|税单|合同|付款|转账|invoice|receipt)"
+    content_regex: "(税额|价税合计|报销单|发票号码|增值税|电子普通发票|收款方|付款方|报销金额)"
 
   - name: "求职与简历"
     target_subdir: "02_求职与简历"
-    name_regex: "(简历|resume|cv|jd|offer|面试)"
-    content_regex: "(求职意向|教育背景|工作经历|项目经历)"
     priority: 20
+    path_regex: "(求职|简历|面试|resume|career|jobs)"
+    name_regex: "(简历|resume|cv|jd|offer|面试|笔试|背调|求职)"
+    content_regex: "(求职意向|教育背景|工作经历|项目经历|岗位职责|任职要求)"
+    exclude_regex: "(空模板|素材模板)"
+
+  - name: "工作与项目"
+    target_subdir: "03_工作与项目"
+    priority: 30
+    path_regex: "(工作|项目|华为|数通|周报|会议|方案|work|project)"
+    name_regex: "(周报|月报|会议纪要|需求|方案|prd|测试报告|巡检|排障|运维|汇报|立项|omu|netconf)"
+    content_regex: "(本周完成|下周计划|会议纪要|测试用例|缺陷统计|路由器|交换机|防火墙|NETCONF|OMU|接口设计)"
+
+  - name: "学习与研究"
+    target_subdir: "04_学习与研究"
+    priority: 40
+    path_regex: "(学习|笔记|教程|教材|论文|算法|数学|代码|研究|study|notes|book)"
+    name_regex: "(笔记|教程|教材|手册|指南|论文|算法|数学|python|linux|docker|rag|llm|vlm|agent|api|架构|源码|代码)"
+    content_regex: "(FastAPI|Python|Linux|Docker|大模型|VLM|LLM|RAG|Agent|定理|证明|算法复杂度|ZIP内含文件.*\\.(py|md|cpp|java|ts|js))"
+    extensions: [".py", ".md", ".sql", ".ipynb", ".epub", ".mobi", ".azw3", ".tex"]
 
   - name: "聊天记录归档"
-    target_subdir: "04_聊天记录归档"
-    source_types: ["chat_export"]
-    name_regex: "(聊天记录|chat_export|wechat_chat|qq_chat)"
-    priority: 30
-
-  - name: "技术与学习"
-    target_subdir: "03_技术与学习"
-    extensions: [".py", ".md", ".sql", ".json", ".yaml", ".yml", ".sh", ".ipynb"]
-    name_regex: "(技术|架构|笔记|算法|python|linux|rag|llm|agent|api|设计)"
-    content_regex: "(FastAPI|Python|Linux|Docker|大模型|VLM|LLM|RAG)"
-    priority: 40
-
-  - name: "电子书与手册"
-    target_subdir: "05_电子书与手册"
-    extensions: [".epub", ".mobi", ".azw3"]
-    name_regex: "(教材|教程|手册|指南|原理|导论|book|manual)"
+    target_subdir: "05_聊天记录归档"
     priority: 50
+    source_types: ["chat_export"]
+    path_regex: "(chat_export|聊天记录)"
+    name_regex: "(聊天记录|chat_export|wechat_chat|qq_chat)"
 
-  - name: "图片与素材"
-    target_subdir: "06_图片与素材"
-    extensions: [".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"]
+  - name: "个人与生活"
+    target_subdir: "06_个人与生活"
     priority: 60
+    path_regex: "(生活|个人|旅游|照片|日记|行程|personal|life|photo)"
+    name_regex: "(快递|行程|车票|机票|酒店|体检|证件|身份证|护照|日记|旅游|攻略|生活照|screenshot)"
+    content_regex: "(快递|矿泉水|体检报告|登机牌|火车票|酒店预订|含相机EXIF|疑似电脑截图|疑似手机截图)"
+    exclude_regex: "(发票|报销|收据|账单|简历|offer|周报|会议|方案|笔记|论文|算法)"
+
+  - name: "软件与安装包"
+    target_subdir: "07_软件与安装包"
+    priority: 70
+    extensions: [".exe", ".msi", ".dmg", ".apk", ".iso", ".whl", ".deb", ".rpm"]
+    name_regex: "(setup|installer|安装包|绿色版)"

@@ -34,31 +34,32 @@ doc-tidy-ai/
 
 ---
 
-## 快速体验（30 秒跑通完整流程）
+## 快速体验
 
-在 `F:\workout\doc-tidy-ai` 目录下运行：
+### 方式一：一键打开图形界面（推荐）
+
+直接双击项目根目录下的 **`start_ui.bat`**，或在 PowerShell 运行：
+
+```powershell
+python -m doc_tidy
+```
+
+会自动启动本地服务并打开浏览器控制台（`http://127.0.0.1:8765`）：
+- 点击 **「选择目录」** 弹出系统原生文件夹选择框，指定一个或多个输入目录（支持本地、微信、QQ、聊天导出）和输出归档目录；
+- 点击 **「开始扫描并生成建议 (Dry-Run)」** 只读分析并预览去重与分类建议；
+- 审核无误后点击 **「执行归档 (Apply)」**，或随时点击 **「一键回滚 (Rollback)」**。
+
+> 如需在无桌面/远程环境仅启动服务，可运行 `python -m doc_tidy serve --no-open --port 8765`。
+
+### 方式二：命令行批量处理 / 演练沙盒
 
 ```powershell
 # 1. 生成安全演练沙盒（含本地、模拟微信/QQ、聊天导出、模拟网盘及重复文件）并跑一次 Dry-Run
 python -m doc_tidy demo
 
-# 2. 启动本地 Web 审核控制台，在浏览器打开 http://127.0.0.1:8765 查看建议、批准、执行或一键回滚
-python -m doc_tidy serve
-```
-
-也可以纯命令行操作：
-
-```powershell
-# 查看所有计划
+# 2. 查看历史计划或执行归档/回滚
 python -m doc_tidy show
-
-# 查看某次计划明细
-python -m doc_tidy show <run_id>
-
-# 执行归档（重复文件移入 _quarantine/，低置信度 review 项默认跳过直到你批准）
 python -m doc_tidy apply <run_id>
-
-# 一键回滚到移动前的原始路径
 python -m doc_tidy rollback <run_id>
 ```
 
@@ -91,3 +92,9 @@ python -m doc_tidy plan -s local:D:\待整理 -s wechat:C:\Users\你\Documents\W
 ```powershell
 python -m unittest discover -s tests -v
 ```
+
+---
+
+## 工程设计准则与后续演进路线图
+
+关于文件系统边界处理、项目目录保护、模板防误杀去重、AI 成本与防幻觉护栏、网盘同步准则以及 V0.2～V1.0 功能扩展规划，详见：[docs/ROADMAP_AND_DESIGN_RULES.md](docs/ROADMAP_AND_DESIGN_RULES.md)。

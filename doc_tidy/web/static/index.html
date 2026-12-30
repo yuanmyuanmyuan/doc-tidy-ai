@@ -2,17 +2,27 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8" />
-  <title>Doc-Tidy-AI 本地整理建议控制台</title>
+  <title>Doc-Tidy-AI 本地文档整理控制台</title>
   <style>
     body { font-family: "Microsoft YaHei", system-ui, sans-serif; margin: 0; background: #f5f7fb; color: #1f2937; }
     header { background: #1e3a8a; color: #fff; padding: 14px 24px; display: flex; justify-content: space-between; align-items: center; }
-    main { max-width: 1200px; margin: 20px auto; padding: 0 16px; }
-    .bar { display: flex; gap: 10px; align-items: center; margin-bottom: 16px; flex-wrap: wrap; }
-    select, button { padding: 8px 14px; border-radius: 6px; border: 1px solid #cbd5e1; font-size: 14px; cursor: pointer; }
+    main { max-width: 1200px; margin: 20px auto; padding: 0 16px 40px; }
+    .panel { background: #fff; padding: 18px 20px; border-radius: 10px; box-shadow: 0 1px 4px rgba(0,0,0,0.08); margin-bottom: 18px; }
+    .panel h2 { margin: 0 0 12px; font-size: 16px; color: #1e3a8a; }
+    .row { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
+    .row label { min-width: 110px; font-size: 14px; font-weight: 600; }
+    input[type="text"] { flex: 1; min-width: 260px; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 14px; }
+    select, button { padding: 8px 14px; border-radius: 6px; border: 1px solid #cbd5e1; font-size: 14px; cursor: pointer; background: #fff; }
+    button:hover { background: #f8fafc; }
     button.primary { background: #2563eb; color: #fff; border-color: #2563eb; }
+    button.primary:hover { background: #1d4ed8; }
     button.danger { background: #dc2626; color: #fff; border-color: #dc2626; }
+    button.danger:hover { background: #b91c1c; }
     button.small { padding: 4px 10px; font-size: 12px; }
-    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 18px; }
+    .msg { margin-top: 10px; padding: 10px 12px; border-radius: 6px; font-size: 13px; display: none; }
+    .msg.ok { display: block; background: #dcfce7; color: #166534; }
+    .msg.err { display: block; background: #fee2e2; color: #991b1b; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 16px; }
     .card { background: #fff; padding: 14px; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
     .card .num { font-size: 22px; font-weight: 700; color: #1e3a8a; }
     table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 8px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
@@ -27,29 +37,166 @@
 </head>
 <body>
   <header>
-    <div><strong>Doc-Tidy-AI</strong> · 本地文档整理与去重建议控制台</div>
+    <div><strong>Doc-Tidy-AI</strong> · 本地多源文档整理与去重建议控制台</div>
     <div id="runStatus" class="muted" style="color:#dbeafe;"></div>
   </header>
   <main>
-    <div class="bar">
-      <label>选择整理计划：</label>
-      <select id="runSelect"></select>
-      <button onclick="loadRuns()">刷新</button>
-      <button class="primary" onclick="execRun('apply')">执行归档 (Apply)</button>
-      <button class="danger" onclick="execRun('rollback')">一键回滚 (Rollback)</button>
-    </div>
-    <div class="cards" id="summaryCards"></div>
-    <table>
-      <thead>
-        <tr>
-          <th>ID</th><th>类型</th><th>分类</th><th>原文件</th><th>建议目标</th><th>说明</th><th>状态</th><th>操作</th>
-        </tr>
-      </thead>
-      <tbody id="actionBody"></tbody>
-    </table>
+    <section class="panel">
+      <h2>1. 新建整理任务（只读扫描，先给建议、绝不改动原文件）</h2>
+      <div id="sourceList"></div>
+      <div class="row">
+        <button onclick="addSourceRow('local', '')">+ 添加输入目录</button>
+        <button onclick="detectChatDirs()">自动探测微信/QQ接收目录</button>
+      </div>
+      <div class="row">
+        <label>输出归档目录：</label>
+        <input type="text" id="targetRoot" placeholder="选择或粘贴归档输出根目录（不能与输入目录相同）" />
+        <button onclick="browseInto('targetRoot', '选择输出归档目录')">选择目录</button>
+      </div>
+      <div class="row">
+        <label>模拟网盘目录：</label>
+        <input type="text" id="mockCloudDir" placeholder="选填：先通过网盘接口下载到本地再处理" />
+        <button onclick="browseInto('mockCloudDir', '选择模拟网盘目录')">选择目录</button>
+      </div>
+      <div class="row">
+        <button class="primary" id="planBtn" onclick="runPlan()">开始扫描并生成建议 (Dry-Run)</button>
+      </div>
+      <div id="planMsg" class="msg"></div>
+    </section>
+
+    <section class="panel">
+      <h2>2. 查看建议 / 人工审核 / 执行与回滚</h2>
+      <div class="row">
+        <label style="min-width:auto;">历史计划：</label>
+        <select id="runSelect"></select>
+        <button onclick="loadRuns()">刷新</button>
+        <select id="filterMode" onchange="renderActions()">
+          <option value="all">显示全部</option>
+          <option value="review">仅看待人工审核 (review)</option>
+          <option value="dup">仅看重复文件</option>
+        </select>
+        <button class="primary" onclick="execRun('apply')">执行归档 (Apply)</button>
+        <button class="danger" onclick="execRun('rollback')">一键回滚 (Rollback)</button>
+      </div>
+      <div class="cards" id="summaryCards"></div>
+      <table>
+        <thead>
+          <tr>
+            <th>ID</th><th>类型</th><th>分类</th><th>原文件</th><th>建议目标</th><th>说明</th><th>状态</th><th>操作</th>
+          </tr>
+        </thead>
+        <tbody id="actionBody"></tbody>
+      </table>
+    </section>
   </main>
   <script>
     let currentRunId = null;
+    let currentRunData = null;
+    let categoryList = [];
+    let rowSeq = 0;
+
+    async function loadCategories() {
+      try {
+        const res = await fetch('/api/categories');
+        const data = await res.json();
+        categoryList = Object.keys(data.categories || {});
+      } catch (e) {}
+    }
+
+    function showMsg(text, ok) {
+      const el = document.getElementById('planMsg');
+      el.textContent = text;
+      el.className = 'msg ' + (ok ? 'ok' : 'err');
+    }
+
+    function addSourceRow(type = 'local', pathVal = '') {
+      rowSeq += 1;
+      const inputId = 'src_input_' + rowSeq;
+      const div = document.createElement('div');
+      div.className = 'row source-row';
+      div.innerHTML = `
+        <label>输入目录：</label>
+        <select class="src-type">
+          <option value="local" ${type === 'local' ? 'selected' : ''}>本地目录 (local)</option>
+          <option value="wechat" ${type === 'wechat' ? 'selected' : ''}>微信文件 (wechat)</option>
+          <option value="qq" ${type === 'qq' ? 'selected' : ''}>QQ文件 (qq)</option>
+          <option value="chat_export" ${type === 'chat_export' ? 'selected' : ''}>聊天导出 (chat_export)</option>
+        </select>
+        <input type="text" id="${inputId}" class="src-path" value="${pathVal.replace(/"/g, '&quot;')}" placeholder="选择或粘贴待整理目录路径" />
+        <button onclick="browseInto('${inputId}', '选择输入目录')">选择目录</button>
+        <button class="small" onclick="this.parentElement.remove()">移除</button>
+      `;
+      document.getElementById('sourceList').appendChild(div);
+    }
+
+    async function browseInto(inputId, title) {
+      try {
+        const res = await fetch('/api/browse-folder', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ title })
+        });
+        const data = await res.json();
+        if (data.error) {
+          showMsg(data.error, false);
+          return;
+        }
+        if (data.path) {
+          document.getElementById(inputId).value = data.path;
+        }
+      } catch (e) {
+        showMsg('打开目录选择框失败：' + e, false);
+      }
+    }
+
+    async function detectChatDirs() {
+      const res = await fetch('/api/detect-chat');
+      const data = await res.json();
+      let added = 0;
+      for (const p of (data.wechat || [])) { addSourceRow('wechat', p); added++; }
+      for (const p of (data.qq || [])) { addSourceRow('qq', p); added++; }
+      if (added === 0) {
+        showMsg('未在默认 Documents 路径下探测到微信/QQ 接收目录，你可以点击“选择目录”手动添加。', false);
+      } else {
+        showMsg(`已自动添加 ${added} 个微信/QQ 接收文件目录。`, true);
+      }
+    }
+
+    async function runPlan() {
+      const btn = document.getElementById('planBtn');
+      const rows = document.querySelectorAll('.source-row');
+      const sources = [];
+      for (const r of rows) {
+        const p = r.querySelector('.src-path').value.trim();
+        const t = r.querySelector('.src-type').value;
+        if (p) sources.push({ path: p, source_type: t });
+      }
+      const target_root = document.getElementById('targetRoot').value.trim();
+      const mock_cloud_dir = document.getElementById('mockCloudDir').value.trim();
+
+      btn.disabled = true;
+      btn.textContent = '扫描分析中...';
+      try {
+        const res = await fetch('/api/plan', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sources, target_root, mock_cloud_dir })
+        });
+        const data = await res.json();
+        if (!res.ok || data.error) {
+          showMsg(data.error || '生成建议失败', false);
+          return;
+        }
+        currentRunId = data.run.run_id;
+        showMsg(`已生成只读建议计划 ${data.run.run_id}（共 ${data.action_count} 条建议），报告已保存至：${data.report_path}`, true);
+        await loadRuns();
+      } catch (e) {
+        showMsg('请求失败：' + e, false);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '开始扫描并生成建议 (Dry-Run)';
+      }
+    }
 
     async function loadRuns() {
       const res = await fetch('/api/runs');
@@ -67,6 +214,9 @@
           ? currentRunId : data.runs[0].run_id;
         sel.value = currentRunId;
         await loadRunDetail(currentRunId);
+      } else {
+        document.getElementById('summaryCards').innerHTML = '';
+        document.getElementById('actionBody').innerHTML = '<tr><td colspan="8" class="muted">暂无整理计划，请在上方选择输入/输出目录后点击“开始扫描并生成建议”。</td></tr>';
       }
     }
 
@@ -74,23 +224,43 @@
       currentRunId = runId;
       const res = await fetch(`/api/runs/${runId}`);
       const data = await res.json();
+      currentRunData = data;
       const s = data.run.summary || {};
-      document.getElementById('runStatus').textContent = `状态：${data.run.status} | 目标目录：${data.run.target_root}`;
+      document.getElementById('runStatus').textContent = `当前计划：${data.run.status} | 目标：${data.run.target_root}`;
       document.getElementById('summaryCards').innerHTML = `
         <div class="card"><div class="muted">扫描总数</div><div class="num">${s.total_files ?? 0}</div></div>
-        <div class="card"><div class="muted">云端拉取</div><div class="num">${s.cloud_downloaded ?? 0}</div></div>
+        <div class="card"><div class="muted">保护工程目录</div><div class="num">${s.protected_projects ?? 0}</div></div>
         <div class="card"><div class="muted">精确重复</div><div class="num">${s.exact_dup_count ?? 0}</div></div>
-        <div class="card"><div class="muted">近似重复</div><div class="num">${s.near_dup_count ?? 0}</div></div>
         <div class="card"><div class="muted">自动归档</div><div class="num">${s.auto_move_count ?? 0}</div></div>
         <div class="card"><div class="muted">待人工审核</div><div class="num">${s.review_count ?? 0}</div></div>
+        <div class="card"><div class="muted">人工审核占比</div><div class="num">${s.review_rate_pct ?? 0}%</div></div>
       `;
+      renderActions();
+    }
+
+    function renderActions() {
+      if (!currentRunData) return;
+      const mode = document.getElementById('filterMode').value;
       const tbody = document.getElementById('actionBody');
       tbody.innerHTML = '';
-      for (const a of data.actions) {
+      const filtered = currentRunData.actions.filter(a => {
+        if (mode === 'review') return a.action_type === 'review';
+        if (mode === 'dup') return a.action_type === 'quarantine_dup' || a.method === 'near_dup';
+        return true;
+      });
+      for (const a of filtered) {
         const tr = document.createElement('tr');
         const srcName = a.src_path.split(/[\\/]/).pop();
-        const dstShort = a.dst_path.replace(data.run.target_root, '').replace(/^[\\/]/, '');
+        const dstShort = a.dst_path.replace(currentRunData.run.target_root, '').replace(/^[\\/]/, '');
         const canReview = a.status === 'pending' || a.status === 'approved' || a.status === 'rejected';
+        let ops = '-';
+        if (canReview) {
+          ops = `<button class="small" onclick="decide(${a.id},'approve')">批准</button> <button class="small" onclick="decide(${a.id},'reject')">拒绝</button>`;
+          if (a.action_type === 'review' && categoryList.length > 0) {
+            const opts = categoryList.map(c => `<option value="${c}" ${c === a.category ? 'selected' : ''}>${c}</option>`).join('');
+            ops += `<div style="margin-top:4px;"><select id="cat_${a.id}" style="padding:2px 6px;font-size:12px;">${opts}</select> <button class="small" onclick="reclassify(${a.id})">改分类并学规则</button></div>`;
+          }
+        }
         tr.innerHTML = `
           <td>${a.id}</td>
           <td><span class="tag tag-${a.action_type}">${a.action_type}</span></td>
@@ -99,10 +269,24 @@
           <td title="${a.dst_path}">${dstShort}</td>
           <td>${a.reason}</td>
           <td><strong>${a.status}</strong></td>
-          <td>${canReview ? `<button class="small" onclick="decide(${a.id},'approve')">批准</button> <button class="small" onclick="decide(${a.id},'reject')">拒绝</button>` : '-'}</td>
+          <td>${ops}</td>
         `;
         tbody.appendChild(tr);
       }
+    }
+
+    async function reclassify(id) {
+      const cat = document.getElementById('cat_' + id).value;
+      const kw = prompt(`将 #${id} 改分到「${cat}」。\n如需沉淀为自动规则，请输入触发关键词（留空则仅改本次）：`, '');
+      if (kw === null) return;
+      const res = await fetch(`/api/actions/${id}/reclassify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ category: cat, learn_keyword: kw.trim() })
+      });
+      const data = await res.json();
+      if (data.error) alert(data.error);
+      await loadRunDetail(currentRunId);
     }
 
     async function decide(id, op) {
@@ -119,7 +303,8 @@
     }
 
     document.getElementById('runSelect').addEventListener('change', (e) => loadRunDetail(e.target.value));
-    loadRuns();
+    addSourceRow('local', '');
+    loadCategories().then(loadRuns);
   </script>
 </body>
 </html>

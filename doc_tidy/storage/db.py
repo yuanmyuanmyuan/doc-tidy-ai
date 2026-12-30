@@ -64,6 +64,21 @@ class StateDB:
                     executed_dst TEXT NOT NULL DEFAULT '',
                     executed_at TEXT NOT NULL DEFAULT ''
                 );
+
+                CREATE TABLE IF NOT EXISTS llm_cache (
+                    cache_key TEXT PRIMARY KEY,
+                    response_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS learned_rules (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    keyword TEXT NOT NULL,
+                    category TEXT NOT NULL,
+                    target_subdir TEXT NOT NULL,
+                    match_field TEXT NOT NULL DEFAULT 'any',
+                    created_at TEXT NOT NULL
+                );
                 """
             )
 
@@ -217,3 +232,77 @@ class StateDB:
                     "UPDATE runs SET status = ? WHERE run_id = ?",
                     (status, run_id),
                 )
+
+    def get_action(self, action_id: int) -> ActionItem | None:
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM actions WHERE id = ?", (action_id,)).fetchone()
+        if not row:
+            return None
+        return ActionItem(
+            id=row["id"],
+            run_id=row["run_id"],
+            action_type=row["action_type"],
+            src_path=row["src_path"],
+            dst_path=row["dst_path"],
+            category=row["category"],
+            confidence=row["confidence"],
+            method=row["method"],
+            reason=row["reason"],
+            status=row["status"],
+            executed_dst=row["executed_dst"],
+            executed_at=row["executed_at"],
+        )
+
+    def reclassify_action(self, action_id: int, category: str, dst_path: str, reason: str) -> bool:
+        with self._connect() as conn:
+            cur = conn.execute(
+                """
+                UPDATE actions
+                SET category = ?, dst_path = ?, action_type = 'move',
+                    confidence = 1.0, method = 'user_feedback', reason = ?, status = 'approved'
+                WHERE id = ?
+                """,
+                (category, dst_path, reason, action_id),
+            )
+            return cur.rowcount > 0
+
+    def get_llm_cache(self, cache_key: str) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT response_json FROM llm_cache WHERE cache_key = ?",
+                (cache_key,),
+            ).fetchone()
+        return json.loads(row["response_json"]) if row else None
+
+    def set_llm_cache(self, cache_key: str, data: dict[str, Any], created_at: str) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO llm_cache (cache_key, response_json, created_at)
+                VALUES (?, ?, ?)
+                """,
+                (cache_key, json.dumps(data, ensure_ascii=False), created_at),
+            )
+
+    def add_learned_rule(
+        self,
+        keyword: str,
+        category: str,
+        target_subdir: str,
+        created_at: str,
+        match_field: str = "any",
+    ) -> int:
+        with self._connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO learned_rules (keyword, category, target_subdir, match_field, created_at)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (keyword, category, target_subdir, match_field, created_at),
+            )
+            return int(cur.lastrowid)
+
+    def list_learned_rules(self) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute("SELECT * FROM learned_rules ORDER BY id DESC").fetchall()
+        return [dict(row) for row in rows]

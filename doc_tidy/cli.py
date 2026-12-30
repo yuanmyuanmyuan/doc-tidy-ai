@@ -36,7 +36,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--rules", default=None, help="自定义 rules.yaml 路径")
     parser.add_argument("--llm", default=None, help="自定义 llm.yaml 路径")
 
-    sub = parser.add_subparsers(dest="cmd", required=True)
+    sub = parser.add_subparsers(dest="cmd", required=False)
 
     p_demo = sub.add_parser("demo", help="生成安全演练沙盒目录并自动运行一次 Dry-Run 建议计划")
     p_demo.add_argument("--dir", default="demo_workspace", help="演练沙盒目录")
@@ -64,15 +64,20 @@ def main(argv: list[str] | None = None) -> int:
     p_rb = sub.add_parser("rollback", help="一键回滚指定计划中已移动的文件")
     p_rb.add_argument("run_id", help="计划 ID")
 
-    p_srv = sub.add_parser("serve", help="启动本地 Web 审核与操作控制台")
+    p_srv = sub.add_parser("serve", help="启动本地 Web 审核与操作控制台（默认自动打开浏览器）")
     p_srv.add_argument("--host", default="127.0.0.1")
     p_srv.add_argument("--port", type=int, default=8765)
+    p_srv.add_argument("--no-open", action="store_true", help="仅启动服务，不自动打开浏览器")
 
     sub.add_parser("detect-chat", help="探测本机常见的微信/QQ 接收文件目录（只读）")
 
     args = parser.parse_args(argv)
     db = StateDB(args.db)
     cfg = load_config(args.rules, args.llm)
+
+    if args.cmd is None:
+        run_server(db, cfg, host="127.0.0.1", port=8765, open_browser=True)
+        return 0
 
     if args.cmd == "detect-chat":
         print(json.dumps(detect_default_chat_dirs(), ensure_ascii=False, indent=2))
@@ -152,7 +157,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.cmd == "serve":
-        run_server(db, host=args.host, port=args.port)
+        run_server(db, cfg, host=args.host, port=args.port, open_browser=not args.no_open)
         return 0
 
     return 0
