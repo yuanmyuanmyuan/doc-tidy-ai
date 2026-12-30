@@ -1,0 +1,8 @@
+# 复制本文件为 config/llm.yaml 并填入真实 API Key 即可开启 AI 语义分类
+# 未配置或 enabled: false 时，系统自动以纯规则 + 人工审核模式离线运行
+enabled: false
+base_url: "https://dashscope.aliyuncs.com/compatible-mode/v1"
+api_key: ""
+model: "qwen-plus"
+timeout: 30
+max_snippet_chars: 1200

@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.doc_tidy/
+demo_workspace/
+config/llm.yaml
+.DS_Store
+Thumbs.db

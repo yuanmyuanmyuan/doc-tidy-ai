@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>Doc-Tidy-AI 本地整理建议控制台</title>
+  <style>
+    body { font-family: "Microsoft YaHei", system-ui, sans-serif; margin: 0; background: #f5f7fb; color: #1f2937; }
+    header { background: #1e3a8a; color: #fff; padding: 14px 24px; display: flex; justify-content: space-between; align-items: center; }
+    main { max-width: 1200px; margin: 20px auto; padding: 0 16px; }
+    .bar { display: flex; gap: 10px; align-items: center; margin-bottom: 16px; flex-wrap: wrap; }
+    select, button { padding: 8px 14px; border-radius: 6px; border: 1px solid #cbd5e1; font-size: 14px; cursor: pointer; }
+    button.primary { background: #2563eb; color: #fff; border-color: #2563eb; }
+    button.danger { background: #dc2626; color: #fff; border-color: #dc2626; }
+    button.small { padding: 4px 10px; font-size: 12px; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 18px; }
+    .card { background: #fff; padding: 14px; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+    .card .num { font-size: 22px; font-weight: 700; color: #1e3a8a; }
+    table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 8px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+    th, td { padding: 10px 12px; border-bottom: 1px solid #e5e7eb; text-align: left; font-size: 13px; }
+    th { background: #f1f5f9; }
+    .tag { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+    .tag-move { background: #dcfce7; color: #166534; }
+    .tag-quarantine_dup { background: #fee2e2; color: #991b1b; }
+    .tag-review { background: #fef3c7; color: #92400e; }
+    .muted { color: #64748b; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div><strong>Doc-Tidy-AI</strong> · 本地文档整理与去重建议控制台</div>
+    <div id="runStatus" class="muted" style="color:#dbeafe;"></div>
+  </header>
+  <main>
+    <div class="bar">
+      <label>选择整理计划：</label>
+      <select id="runSelect"></select>
+      <button onclick="loadRuns()">刷新</button>
+      <button class="primary" onclick="execRun('apply')">执行归档 (Apply)</button>
+      <button class="danger" onclick="execRun('rollback')">一键回滚 (Rollback)</button>
+    </div>
+    <div class="cards" id="summaryCards"></div>
+    <table>
+      <thead>
+        <tr>
+          <th>ID</th><th>类型</th><th>分类</th><th>原文件</th><th>建议目标</th><th>说明</th><th>状态</th><th>操作</th>
+        </tr>
+      </thead>
+      <tbody id="actionBody"></tbody>
+    </table>
+  </main>
+  <script>
+    let currentRunId = null;
+
+    async function loadRuns() {
+      const res = await fetch('/api/runs');
+      const data = await res.json();
+      const sel = document.getElementById('runSelect');
+      sel.innerHTML = '';
+      for (const r of data.runs) {
+        const opt = document.createElement('option');
+        opt.value = r.run_id;
+        opt.textContent = `${r.run_id} [${r.status}] (${r.created_at})`;
+        sel.appendChild(opt);
+      }
+      if (data.runs.length > 0) {
+        currentRunId = currentRunId && data.runs.some(r => r.run_id === currentRunId)
+          ? currentRunId : data.runs[0].run_id;
+        sel.value = currentRunId;
+        await loadRunDetail(currentRunId);
+      }
+    }
+
+    async function loadRunDetail(runId) {
+      currentRunId = runId;
+      const res = await fetch(`/api/runs/${runId}`);
+      const data = await res.json();
+      const s = data.run.summary || {};
+      document.getElementById('runStatus').textContent = `状态：${data.run.status} | 目标目录：${data.run.target_root}`;
+      document.getElementById('summaryCards').innerHTML = `
+        <div class="card"><div class="muted">扫描总数</div><div class="num">${s.total_files ?? 0}</div></div>
+        <div class="card"><div class="muted">云端拉取</div><div class="num">${s.cloud_downloaded ?? 0}</div></div>
+        <div class="card"><div class="muted">精确重复</div><div class="num">${s.exact_dup_count ?? 0}</div></div>
+        <div class="card"><div class="muted">近似重复</div><div class="num">${s.near_dup_count ?? 0}</div></div>
+        <div class="card"><div class="muted">自动归档</div><div class="num">${s.auto_move_count ?? 0}</div></div>
+        <div class="card"><div class="muted">待人工审核</div><div class="num">${s.review_count ?? 0}</div></div>
+      `;
+      const tbody = document.getElementById('actionBody');
+      tbody.innerHTML = '';
+      for (const a of data.actions) {
+        const tr = document.createElement('tr');
+        const srcName = a.src_path.split(/[\\/]/).pop();
+        const dstShort = a.dst_path.replace(data.run.target_root, '').replace(/^[\\/]/, '');
+        const canReview = a.status === 'pending' || a.status === 'approved' || a.status === 'rejected';
+        tr.innerHTML = `
+          <td>${a.id}</td>
+          <td><span class="tag tag-${a.action_type}">${a.action_type}</span></td>
+          <td>${a.category}<div class="muted">${a.method} (${a.confidence.toFixed(2)})</div></td>
+          <td title="${a.src_path}">${srcName}</td>
+          <td title="${a.dst_path}">${dstShort}</td>
+          <td>${a.reason}</td>
+          <td><strong>${a.status}</strong></td>
+          <td>${canReview ? `<button class="small" onclick="decide(${a.id},'approve')">批准</button> <button class="small" onclick="decide(${a.id},'reject')">拒绝</button>` : '-'}</td>
+        `;
+        tbody.appendChild(tr);
+      }
+    }
+
+    async function decide(id, op) {
+      await fetch(`/api/actions/${id}/${op}`, { method: 'POST' });
+      await loadRunDetail(currentRunId);
+    }
+
+    async function execRun(op) {
+      if (!currentRunId) return;
+      const res = await fetch(`/api/runs/${currentRunId}/${op}`, { method: 'POST' });
+      const data = await res.json();
+      alert(JSON.stringify(data, null, 2));
+      await loadRuns();
+    }
+
+    document.getElementById('runSelect').addEventListener('change', (e) => loadRunDetail(e.target.value));
+    loadRuns();
+  </script>
+</body>
+</html>

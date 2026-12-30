@@ -1,0 +1,44 @@
+# 文档智能分类与去重规则配置（按顺序优先匹配）
+settings:
+  confidence_threshold: 0.80      # 低于此置信度的建议进入人工审核队列（review）
+  near_dup_threshold: 0.85        # 文本近似去重 Jaccard 阈值（0~1）
+  default_category: "待人工确认"
+  default_subdir: "99_待人工确认"
+  quarantine_dir: "_quarantine"   # 重复文件隔离区（绝不直接永久删除）
+
+rules:
+  - name: "财务与票据"
+    target_subdir: "01_财务与票据"
+    name_regex: "(发票|报销|收据|账单|invoice|receipt)"
+    content_regex: "(税额|价税合计|报销单|发票号码|增值税)"
+    priority: 10
+
+  - name: "求职与简历"
+    target_subdir: "02_求职与简历"
+    name_regex: "(简历|resume|cv|jd|offer|面试)"
+    content_regex: "(求职意向|教育背景|工作经历|项目经历)"
+    priority: 20
+
+  - name: "聊天记录归档"
+    target_subdir: "04_聊天记录归档"
+    source_types: ["chat_export"]
+    name_regex: "(聊天记录|chat_export|wechat_chat|qq_chat)"
+    priority: 30
+
+  - name: "技术与学习"
+    target_subdir: "03_技术与学习"
+    extensions: [".py", ".md", ".sql", ".json", ".yaml", ".yml", ".sh", ".ipynb"]
+    name_regex: "(技术|架构|笔记|算法|python|linux|rag|llm|agent|api|设计)"
+    content_regex: "(FastAPI|Python|Linux|Docker|大模型|VLM|LLM|RAG)"
+    priority: 40
+
+  - name: "电子书与手册"
+    target_subdir: "05_电子书与手册"
+    extensions: [".epub", ".mobi", ".azw3"]
+    name_regex: "(教材|教程|手册|指南|原理|导论|book|manual)"
+    priority: 50
+
+  - name: "图片与素材"
+    target_subdir: "06_图片与素材"
+    extensions: [".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"]
+    priority: 60
